@@ -1,0 +1,6 @@
+@BulkNotificationSystem_HostAddress = http://localhost:5081
+
+GET {{BulkNotificationSystem_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
