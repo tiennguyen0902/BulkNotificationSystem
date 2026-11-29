@@ -482,3 +482,20 @@ $RECYCLE.BIN/
 *.swp
 
 .env
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+secrets.json
+
+# Build artifacts
+**/bin/
+**/obj/
+.vs/
+
+# Backup files
+*.bak
+*.tmp
+*.user
+
