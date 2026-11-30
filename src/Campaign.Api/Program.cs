@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Identity;
+﻿using Campaign.Api.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Notification.Infrastructure.Data;
 using Notification.Infrastructure.Data.Seed;
@@ -20,6 +21,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddAppAuthentication(
     builder.Configuration);
+
+builder.Services.AddScoped<CampaignService>();
 
 var app = builder.Build();
 
@@ -147,4 +150,7 @@ app.MapGet("/employees", async (
 })
 .RequireAuthorization("AdminOnly");
 
+app.MapCampaignEndpoints();
+
 app.Run();
+
