@@ -23,6 +23,8 @@ public class AppDbContext
 
     public DbSet<Delivery> Deliveries => Set<Delivery>();
 
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
     protected override void OnModelCreating(
         ModelBuilder modelBuilder)
     {
@@ -47,3 +49,4 @@ public class AppDbContext
         });
     }
 }
+

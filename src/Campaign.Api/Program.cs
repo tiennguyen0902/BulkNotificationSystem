@@ -1,4 +1,6 @@
-﻿using Campaign.Api.Services;
+﻿using Campaign.Api.BackgroundServices;
+using Notification.Infrastructure.Messaging;
+using Campaign.Api.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Notification.Infrastructure.Data;
@@ -24,13 +26,41 @@ builder.Services.AddAppAuthentication(
 
 builder.Services.AddScoped<CampaignService>();
 
+builder.Services.AddScoped<CampaignStartService>();
+
+builder.Services.AddScoped<CampaignRetryService>();
+
+var rabbitMqOptions = builder.Configuration
+    .GetSection(RabbitMqOptions.SectionName)
+    .Get<RabbitMqOptions>()
+    ?? throw new InvalidOperationException(
+        "RabbitMQ configuration is missing.");
+
+if (string.IsNullOrWhiteSpace(rabbitMqOptions.UserName) ||
+    string.IsNullOrWhiteSpace(rabbitMqOptions.Password) ||
+    rabbitMqOptions.Port <= 0)
+{
+    throw new InvalidOperationException(
+        "RabbitMQ configuration is invalid.");
+}
+
+builder.Services.AddSingleton(rabbitMqOptions);
+
+builder.Services.AddSingleton<
+    INotificationPublisher,
+    RabbitMqPublisher>();
+
+builder.Services.AddHostedService<
+    NotificationDispatchService>();
+
 var app = builder.Build();
 
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Development data initialization
-if (app.Environment.IsDevelopment())
+// Database initialization (migrate + seed), controlled by configuration
+var initDatabase = app.Configuration.GetValue("Database:InitializeOnStartup", app.Environment.IsDevelopment());
+if (initDatabase)
 {
     using var scope = app.Services.CreateScope();
 
@@ -51,6 +81,8 @@ if (app.Environment.IsDevelopment())
         app.Configuration["Seed:EmployeePassword"]
         ?? throw new InvalidOperationException(
             "Missing employee seed password.");
+
+    await db.Database.MigrateAsync();
 
     await DbSeeder.SeedAsync(db);
 
@@ -153,4 +185,5 @@ app.MapGet("/employees", async (
 app.MapCampaignEndpoints();
 
 app.Run();
+
 

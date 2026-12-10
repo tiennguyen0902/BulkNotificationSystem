@@ -23,6 +23,10 @@ public static class CampaignEndpoints
         group.MapGet("/{id:guid}/deliveries",
             GetDeliveriesAsync);
 
+        group.MapPost("/{id:guid}/start", StartAsync);
+
+        group.MapPost("/{id:guid}/retry-failed", RetryFailedAsync);
+
         return app;
     }
 
@@ -97,4 +101,61 @@ public static class CampaignEndpoints
             ? Results.NotFound()
             : Results.Ok(deliveries);
     }
+
+    private static async Task<IResult> RetryFailedAsync(
+        Guid id,
+        CampaignRetryService service,
+        ILogger<CampaignRetryService> logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await service.RetryFailedAsync(id, ct);
+
+            if (result is null)
+                return Results.NotFound();
+
+            logger.LogInformation(
+                "Campaign {CampaignId}: {Count} failed jobs re-queued",
+                id, result.RequeuedJobs);
+
+            return Results.Accepted($"/campaigns/{id}", result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { Message = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> StartAsync(
+        Guid id,
+        CampaignStartService service,
+        ILogger<CampaignStartService> logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await service.StartAsync(id, ct);
+
+            if (result is null)
+                return Results.NotFound();
+
+            logger.LogInformation(
+                "Campaign {CampaignId} started with {Count} jobs",
+                id,
+                result.TotalJobs);
+
+            return Results.Accepted(
+                $"/campaigns/{id}",
+                result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new
+            {
+                Message = ex.Message
+            });
+        }
+    }
 }
+
