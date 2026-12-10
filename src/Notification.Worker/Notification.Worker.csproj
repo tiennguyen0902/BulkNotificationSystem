@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UserSecretsId>dotnet-Notification.Worker-5cfe4912-ff95-4e72-99b3-57c1105a7e49</UserSecretsId>
+    <UserSecretsId>841d2898-170b-4f4d-909c-9b16e33df832</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
