@@ -1,22 +1,28 @@
 using Notification.Web.Components;
+using Notification.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+var apiBaseUrl = builder.Configuration["CampaignApi:BaseUrl"]
+    ?? throw new InvalidOperationException(
+        "CampaignApi:BaseUrl is missing.");
+
+// Scoped => one HttpClient (and one signed-in session) per user circuit.
+builder.Services.AddScoped(_ => new CampaignApiClient(new HttpClient
+{
+    BaseAddress = new Uri(apiBaseUrl.TrimEnd('/') + "/")
+}));
+
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
 
 app.UseAntiforgery();
 

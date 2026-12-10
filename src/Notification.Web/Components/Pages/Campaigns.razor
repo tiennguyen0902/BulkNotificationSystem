@@ -1,0 +1,93 @@
+@page "/"
+@inject CampaignApiClient Api
+@inject NavigationManager Nav
+@using Notification.Contracts.Campaigns
+@using Notification.Web.Services
+
+<PageTitle>Chiến dịch</PageTitle>
+<h1>Chiến dịch thông báo</h1>
+
+@if (error is not null) { <div class="alert alert-danger">@error</div> }
+
+<div class="card mb-4"><div class="card-body">
+    <h5 class="card-title">Tạo chiến dịch</h5>
+    <div class="mb-2"><input class="form-control" placeholder="Tiêu đề" @bind="title" /></div>
+    <div class="mb-2"><textarea class="form-control" rows="3" placeholder="Nội dung" @bind="content"></textarea></div>
+    <div class="row g-2 mb-2">
+        <div class="col-md-4">
+            <select class="form-select" @bind="recipientType">
+                <option value="All">Tất cả nhân viên</option>
+                <option value="Department">Theo phòng ban</option>
+            </select>
+        </div>
+        @if (recipientType == "Department")
+        {
+            <div class="col-md-8">
+                <select class="form-select" multiple size="4" @onchange="OnDeptChanged">
+                    @foreach (var d in departments)
+                    {
+                        <option value="@d.Id">@d.Name (@d.EmployeeCount)</option>
+                    }
+                </select>
+                <div class="form-text">Giữ Ctrl để chọn nhiều phòng ban.</div>
+            </div>
+        }
+    </div>
+    <button class="btn btn-primary" @onclick="CreateAsync" disabled="@busy">Tạo</button>
+</div></div>
+
+<table class="table table-hover">
+    <thead><tr><th>Tiêu đề</th><th>Trạng thái</th><th>Người nhận</th><th>Tạo lúc</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var c in campaigns)
+    {
+        <tr>
+            <td>@c.Title</td>
+            <td><span class="badge bg-secondary">@c.Status</span></td>
+            <td>@c.TotalRecipients</td>
+            <td>@c.CreatedAt.ToLocalTime().ToString("g")</td>
+            <td><a href="campaigns/@c.Id">Chi tiết</a></td>
+        </tr>
+    }
+    </tbody>
+</table>
+
+@code {
+    private List<CampaignResponse> campaigns = new();
+    private List<DepartmentItem> departments = new();
+    private Guid[] selectedDepts = [];
+    private string title = "", content = "", recipientType = "All";
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        await LoadAsync();
+        var d = await Api.GetDepartmentsAsync();
+        if (d.Ok) departments = d.Value!;
+    }
+
+    private async Task LoadAsync()
+    {
+        var r = await Api.GetCampaignsAsync();
+        if (!r.Ok && !Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        error = r.Error;
+        campaigns = r.Value ?? new();
+    }
+
+    private void OnDeptChanged(ChangeEventArgs e) =>
+        selectedDepts = ((string[]?)e.Value ?? [])
+            .Select(Guid.Parse).ToArray();
+
+    private async Task CreateAsync()
+    {
+        busy = true;
+        var req = new CreateCampaignRequest(title, content, recipientType,
+            recipientType == "Department" ? selectedDepts : null, null);
+        var r = await Api.CreateAsync(req);
+        busy = false;
+        if (!r.Ok) { error = r.Error; return; }
+        Nav.NavigateTo($"campaigns/{r.Value!.Id}");
+    }
+}

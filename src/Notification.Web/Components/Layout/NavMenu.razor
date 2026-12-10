@@ -1,30 +1,32 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
+@inject CampaignApiClient Api
+@inject NavigationManager Nav
+@using Notification.Web.Services
+
+<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">Notification.Web</a>
+        <a class="navbar-brand" href="">Bulk Notification</a>
     </div>
 </div>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
-
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+<div class="nav-scrollable">
     <nav class="nav flex-column">
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">Chiến dịch</NavLink>
         </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="counter">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="weather">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-            </NavLink>
-        </div>
+        @if (Api.IsAuthenticated)
+        {
+            <div class="nav-item px-3">
+                <span class="nav-link text-white-50">@Api.Session!.FullName</span>
+                <button class="btn btn-sm btn-outline-light ms-3" @onclick="Logout">Đăng xuất</button>
+            </div>
+        }
     </nav>
 </div>
 
+@code {
+    private void Logout()
+    {
+        Api.Logout();
+        Nav.NavigateTo("/login");
+    }
+}

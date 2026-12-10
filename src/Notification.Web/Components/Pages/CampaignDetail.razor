@@ -1,0 +1,104 @@
+@page "/campaigns/{Id:guid}"
+@implements IDisposable
+@inject CampaignApiClient Api
+@inject NavigationManager Nav
+@using Notification.Contracts.Campaigns
+
+<PageTitle>Chi tiết chiến dịch</PageTitle>
+<a href="">&larr; Danh sách</a>
+
+@if (detail is null)
+{
+    <p>@(error ?? "Đang tải...")</p>
+}
+else
+{
+    var s = detail.Statistics;
+    <h1>@detail.Title <span class="badge bg-secondary fs-6">@detail.Status</span></h1>
+    <p>@detail.Content</p>
+
+    @if (error is not null) { <div class="alert alert-danger">@error</div> }
+    @if (info is not null) { <div class="alert alert-info">@info</div> }
+
+    <div class="mb-3">
+        @if (detail.Status == "Draft")
+        {
+            <button class="btn btn-success" @onclick="StartAsync">Start</button>
+        }
+        @if (detail.Status == "CompletedWithFailures")
+        {
+            <button class="btn btn-warning" @onclick="RetryAsync">Chạy lại @s.Failed job lỗi</button>
+        }
+    </div>
+
+    <div class="progress mb-3" style="height:24px">
+        <div class="progress-bar" style="width:@(s.Progress)%">@s.Progress.ToString("0.#")%</div>
+    </div>
+    <div class="row text-center mb-4">
+        <div class="col"><div class="fs-3">@s.TotalRecipients</div>Tổng</div>
+        <div class="col"><div class="fs-3">@s.Pending</div>Pending</div>
+        <div class="col"><div class="fs-3">@s.Processing</div>Processing</div>
+        <div class="col"><div class="fs-3 text-success">@s.Sent</div>Sent</div>
+        <div class="col"><div class="fs-3 text-danger">@s.Failed</div>Failed</div>
+    </div>
+
+    <h4>Kết quả gửi</h4>
+    <table class="table table-sm">
+        <thead><tr><th>Mã NV</th><th>Họ tên</th><th>Phòng ban</th><th>Trạng thái</th><th>Lần thử</th><th>Lỗi</th></tr></thead>
+        <tbody>
+        @foreach (var d in deliveries)
+        {
+            <tr>
+                <td>@d.EmployeeCode</td><td>@d.FullName</td><td>@d.DepartmentName</td>
+                <td>@d.Status</td><td>@d.AttemptCount</td><td class="text-danger">@d.ErrorMessage</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private CampaignDetailResponse? detail;
+    private List<DeliveryResponse> deliveries = new();
+    private string? error, info;
+    private Timer? timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        await RefreshAsync();
+        // Poll while the campaign is being processed by the workers.
+        timer = new Timer(async _ =>
+        {
+            if (detail?.Status is "Running")
+                await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
+        }, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    private async Task RefreshAsync()
+    {
+        var d = await Api.GetCampaignAsync(Id);
+        if (!d.Ok) { error = d.Error; return; }
+        detail = d.Value;
+        var l = await Api.GetDeliveriesAsync(Id);
+        if (l.Ok) deliveries = l.Value!;
+    }
+
+    private async Task StartAsync()
+    {
+        var r = await Api.StartAsync(Id);
+        error = r.Error; info = r.Ok ? $"Đã đưa {r.Value!.TotalJobs} job vào hàng đợi." : null;
+        await RefreshAsync();
+    }
+
+    private async Task RetryAsync()
+    {
+        var r = await Api.RetryFailedAsync(Id);
+        error = r.Error; info = r.Ok ? $"Đã chạy lại {r.Value!.RequeuedJobs} job." : null;
+        await RefreshAsync();
+    }
+
+    public void Dispose() => timer?.Dispose();
+}
