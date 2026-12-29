@@ -47,5 +47,11 @@ public class DeliveryConfiguration
             x.EmployeeId,
             x.ReadAt
         });
+
+        builder.HasIndex(x => new
+        {
+            x.Status,
+            x.LockedUntil
+        });
     }
 }

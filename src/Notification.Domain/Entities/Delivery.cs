@@ -17,6 +17,13 @@ public class Delivery
 
     public string? ErrorMessage { get; set; }
 
+    /// <summary>
+    /// Processing lease. While Status is Processing and this time is in the
+    /// future, exactly one worker owns the delivery. An expired lease means
+    /// the worker died and the delivery may be claimed again.
+    /// </summary>
+    public DateTime? LockedUntil { get; set; }
+
     public DateTime CreatedAt { get; set; }
         = DateTime.UtcNow;
 

@@ -30,19 +30,15 @@ builder.Services.AddScoped<CampaignStartService>();
 
 builder.Services.AddScoped<CampaignRetryService>();
 
+builder.Services.AddScoped<EmployeeNotificationService>();
+
 var rabbitMqOptions = builder.Configuration
     .GetSection(RabbitMqOptions.SectionName)
     .Get<RabbitMqOptions>()
     ?? throw new InvalidOperationException(
         "RabbitMQ configuration is missing.");
 
-if (string.IsNullOrWhiteSpace(rabbitMqOptions.UserName) ||
-    string.IsNullOrWhiteSpace(rabbitMqOptions.Password) ||
-    rabbitMqOptions.Port <= 0)
-{
-    throw new InvalidOperationException(
-        "RabbitMQ configuration is invalid.");
-}
+rabbitMqOptions.EnsureValid();
 
 builder.Services.AddSingleton(rabbitMqOptions);
 
@@ -52,6 +48,9 @@ builder.Services.AddSingleton<
 
 builder.Services.AddHostedService<
     NotificationDispatchService>();
+
+builder.Services.AddHostedService<
+    DeliveryRecoveryService>();
 
 var app = builder.Build();
 
@@ -82,16 +81,52 @@ if (initDatabase)
         ?? throw new InvalidOperationException(
             "Missing employee seed password.");
 
-    await db.Database.MigrateAsync();
+    // Several API instances may start at the same time. A PostgreSQL
+    // advisory lock lets exactly one of them migrate and seed; the
+    // others wait here and then find everything already in place.
+    // The lock belongs to the connection, so keep one connection open
+    // for the whole block.
+    const long initLockKey = 7_211_001;
 
-    await DbSeeder.SeedAsync(db);
+    await db.Database.OpenConnectionAsync();
 
-    await IdentitySeeder.SeedAsync(
-        userManager,
-        roleManager,
-        db,
-        adminPassword,
-        employeePassword);
+    try
+    {
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_lock({initLockKey})");
+
+        try
+        {
+            await db.Database.MigrateAsync();
+
+            await DbSeeder.SeedAsync(db);
+
+            await IdentitySeeder.SeedAsync(
+                userManager,
+                roleManager,
+                db,
+                adminPassword,
+                employeePassword);
+        }
+        finally
+        {
+            try
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT pg_advisory_unlock({initLockKey})");
+            }
+            catch (Exception ex)
+            {
+                // The lock dies with the database session anyway.
+                app.Logger.LogWarning(ex,
+                    "Could not release the database init lock.");
+            }
+        }
+    }
+    finally
+    {
+        await db.Database.CloseConnectionAsync();
+    }
 
     app.Logger.LogInformation(
         "Database and Identity seeding completed.");
@@ -183,6 +218,8 @@ app.MapGet("/employees", async (
 .RequireAuthorization("AdminOnly");
 
 app.MapCampaignEndpoints();
+
+app.MapMyNotificationEndpoints();
 
 app.Run();
 

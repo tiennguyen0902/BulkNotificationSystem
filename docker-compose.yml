@@ -55,6 +55,10 @@ services:
       Jwt__Audience: NotificationClients
       Seed__AdminPassword: ${SEED_ADMIN_PASSWORD}
       Seed__EmployeePassword: ${SEED_EMPLOYEE_PASSWORD}
+      # Tuning (optional, see .env.example)
+      Outbox__BatchSize: ${OUTBOX_BATCH_SIZE:-200}
+      Recovery__IntervalSeconds: ${RECOVERY_INTERVAL_SECONDS:-15}
+      Recovery__PendingTimeoutSeconds: ${RECOVERY_PENDING_TIMEOUT_SECONDS:-900}
     ports:
       - "127.0.0.1:${API_PORT:-5050}:8080"
     depends_on:
@@ -78,6 +82,10 @@ services:
       RabbitMQ__Port: "5672"
       RabbitMQ__UserName: ${RABBITMQ_USER}
       RabbitMQ__Password: ${RABBITMQ_PASSWORD}
+      # Tuning (optional, see .env.example)
+      Worker__Concurrency: ${WORKER_CONCURRENCY:-10}
+      Worker__LeaseSeconds: ${WORKER_LEASE_SECONDS:-60}
+      Worker__RetryBaseDelaySeconds: ${WORKER_RETRY_BASE_DELAY_SECONDS:-5}
     depends_on:
       postgres:
         condition: service_healthy

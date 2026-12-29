@@ -499,3 +499,5 @@ secrets.json
 *.tmp
 *.user
 
+# UI test screenshots
+ui-test-artifacts/

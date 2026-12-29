@@ -19,7 +19,18 @@ var rabbitMqOptions = builder.Configuration
     ?? throw new InvalidOperationException(
         "RabbitMQ configuration is missing.");
 
+rabbitMqOptions.EnsureValid();
+
+// Optional section: defaults apply when it is absent.
+var workerOptions = builder.Configuration
+    .GetSection(WorkerOptions.SectionName)
+    .Get<WorkerOptions>()
+    ?? new WorkerOptions();
+
+workerOptions.EnsureValid();
+
 builder.Services.AddSingleton(rabbitMqOptions);
+builder.Services.AddSingleton(workerOptions);
 builder.Services.AddScoped<DeliveryProcessor>();
 builder.Services.AddHostedService<NotificationConsumer>();
 

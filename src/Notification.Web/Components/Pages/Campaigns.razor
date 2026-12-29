@@ -1,21 +1,28 @@
 @page "/"
 @inject CampaignApiClient Api
+@inject AppSession Session
 @inject NavigationManager Nav
 @using Notification.Contracts.Campaigns
-@using Notification.Web.Services
 
 <PageTitle>Chiến dịch</PageTitle>
 <h1>Chiến dịch thông báo</h1>
 
-@if (error is not null) { <div class="alert alert-danger">@error</div> }
+@if (error is not null)
+{
+    <div id="page-error" class="alert alert-danger">@error</div>
+}
 
 <div class="card mb-4"><div class="card-body">
     <h5 class="card-title">Tạo chiến dịch</h5>
-    <div class="mb-2"><input class="form-control" placeholder="Tiêu đề" @bind="title" /></div>
-    <div class="mb-2"><textarea class="form-control" rows="3" placeholder="Nội dung" @bind="content"></textarea></div>
+    <div class="mb-2">
+        <input id="campaign-title" class="form-control" placeholder="Tiêu đề" maxlength="200" @bind="title" />
+    </div>
+    <div class="mb-2">
+        <textarea id="campaign-content" class="form-control" rows="3" placeholder="Nội dung" @bind="content"></textarea>
+    </div>
     <div class="row g-2 mb-2">
         <div class="col-md-4">
-            <select class="form-select" @bind="recipientType">
+            <select id="campaign-recipient-type" class="form-select" @bind="recipientType">
                 <option value="All">Tất cả nhân viên</option>
                 <option value="Department">Theo phòng ban</option>
             </select>
@@ -23,7 +30,7 @@
         @if (recipientType == "Department")
         {
             <div class="col-md-8">
-                <select class="form-select" multiple size="4" @onchange="OnDeptChanged">
+                <select id="campaign-departments" class="form-select" multiple size="4" @onchange="OnDeptChanged">
                     @foreach (var d in departments)
                     {
                         <option value="@d.Id">@d.Name (@d.EmployeeCount)</option>
@@ -33,21 +40,25 @@
             </div>
         }
     </div>
-    <button class="btn btn-primary" @onclick="CreateAsync" disabled="@busy">Tạo</button>
+    <button id="campaign-create" type="button" class="btn btn-primary" @onclick="CreateAsync" disabled="@busy">Tạo</button>
 </div></div>
 
-<table class="table table-hover">
+<table id="campaign-list" class="table table-hover align-middle">
     <thead><tr><th>Tiêu đề</th><th>Trạng thái</th><th>Người nhận</th><th>Tạo lúc</th><th></th></tr></thead>
     <tbody>
     @foreach (var c in campaigns)
     {
         <tr>
             <td>@c.Title</td>
-            <td><span class="badge bg-secondary">@c.Status</span></td>
+            <td><span class="badge @UiText.CampaignBadge(c.Status)">@UiText.CampaignStatus(c.Status)</span></td>
             <td>@c.TotalRecipients</td>
-            <td>@c.CreatedAt.ToLocalTime().ToString("g")</td>
+            <td>@Session.Local(c.CreatedAt)</td>
             <td><a href="campaigns/@c.Id">Chi tiết</a></td>
         </tr>
+    }
+    @if (loaded && campaigns.Count == 0)
+    {
+        <tr><td colspan="5" class="text-muted">Chưa có chiến dịch nào.</td></tr>
     }
     </tbody>
 </table>
@@ -58,11 +69,13 @@
     private Guid[] selectedDepts = [];
     private string title = "", content = "", recipientType = "All";
     private string? error;
-    private bool busy;
+    private bool busy, loaded;
 
     protected override async Task OnInitializedAsync()
     {
         if (!Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        if (!Api.IsAdmin) { Nav.NavigateTo(Api.HomePath); return; }
+
         await LoadAsync();
         var d = await Api.GetDepartmentsAsync();
         if (d.Ok) departments = d.Value!;
@@ -74,6 +87,7 @@
         if (!r.Ok && !Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
         error = r.Error;
         campaigns = r.Value ?? new();
+        loaded = true;
     }
 
     private void OnDeptChanged(ChangeEventArgs e) =>
@@ -82,11 +96,15 @@
 
     private async Task CreateAsync()
     {
+        if (busy) return;
+
         busy = true;
         var req = new CreateCampaignRequest(title, content, recipientType,
             recipientType == "Department" ? selectedDepts : null, null);
         var r = await Api.CreateAsync(req);
         busy = false;
+
+        if (!r.Ok && !Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
         if (!r.Ok) { error = r.Error; return; }
         Nav.NavigateTo($"campaigns/{r.Value!.Id}");
     }

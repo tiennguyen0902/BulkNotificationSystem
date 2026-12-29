@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build BulkNotificationSystem.slnx -c Release
+
+      - name: Start the stack with 3 workers
+        run: |
+          cp .env.example .env
+          # Short timings so the recovery paths run within the test.
+          sed -i \
+            -e 's/^WORKER_LEASE_SECONDS=.*/WORKER_LEASE_SECONDS=20/' \
+            -e 's/^WORKER_RETRY_BASE_DELAY_SECONDS=.*/WORKER_RETRY_BASE_DELAY_SECONDS=1/' \
+            -e 's/^RECOVERY_INTERVAL_SECONDS=.*/RECOVERY_INTERVAL_SECONDS=3/' \
+            -e 's/^RECOVERY_PENDING_TIMEOUT_SECONDS=.*/RECOVERY_PENDING_TIMEOUT_SECONDS=15/' \
+            .env
+          docker compose up -d --build --scale notification-worker=3
+
+      - name: End-to-end smoke test
+        run: bash scripts/smoke-test.sh
+
+      - name: UI test in a real browser
+        run: |
+          mkdir -p "$RUNNER_TEMP/ui" && cd "$RUNNER_TEMP/ui"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund playwright@1 > /dev/null
+          npx playwright install --with-deps chromium
+          cd "$GITHUB_WORKSPACE"
+          set -a; source .env; set +a
+          NODE_PATH="$RUNNER_TEMP/ui/node_modules" node scripts/ui-test.cjs
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ui-test-artifacts
+          if-no-files-found: ignore
+
+      - name: Service logs
+        if: always()
+        run: docker compose logs --no-color --tail=400

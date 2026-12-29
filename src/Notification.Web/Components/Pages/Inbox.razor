@@ -1,0 +1,241 @@
+@page "/inbox"
+@implements IDisposable
+@inject CampaignApiClient Api
+@inject AppSession Session
+@inject NavigationManager Nav
+@using Notification.Contracts.Notifications
+
+<PageTitle>Thông báo của tôi</PageTitle>
+
+<div class="d-flex align-items-center flex-wrap gap-3 mb-3">
+    <h1 class="mb-0">Thông báo của tôi</h1>
+    @if (unread > 0)
+    {
+        <span id="unread-count" class="badge bg-danger fs-6">@unread chưa đọc</span>
+    }
+    <div class="ms-auto d-flex align-items-center gap-3">
+        <div class="form-check mb-0">
+            <input id="unread-only" class="form-check-input" type="checkbox"
+                   checked="@unreadOnly" @onchange="OnUnreadOnlyChanged" />
+            <label class="form-check-label" for="unread-only">Chỉ hiện chưa đọc</label>
+        </div>
+        <button id="inbox-refresh" type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadAsync">Làm mới</button>
+    </div>
+</div>
+
+@if (error is not null)
+{
+    <div id="page-error" class="alert alert-danger">@error</div>
+}
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div id="inbox-list" class="list-group">
+            @foreach (var n in items)
+            {
+                <button type="button" data-notification="@n.Id"
+                        class="list-group-item list-group-item-action inbox-item @(n.ReadAt is null ? "unread" : "") @(n.Id == selectedId ? "active" : "")"
+                        @onclick="() => OpenAsync(n)">
+                    <div class="d-flex justify-content-between gap-2">
+                        <span class="inbox-title">@n.Title</span>
+                        @if (n.AcknowledgedAt is not null)
+                        {
+                            <span class="badge bg-success align-self-start">Đã xác nhận</span>
+                        }
+                        else if (n.ReadAt is not null)
+                        {
+                            <span class="badge bg-secondary align-self-start">Đã đọc</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-danger align-self-start">Mới</span>
+                        }
+                    </div>
+                    <small>@Session.Local(n.SentAt)</small>
+                </button>
+            }
+            @if (loaded && items.Count == 0)
+            {
+                <div id="inbox-empty" class="list-group-item text-muted">
+                    @(unreadOnly ? "Không còn thông báo chưa đọc." : "Bạn chưa có thông báo nào.")
+                </div>
+            }
+        </div>
+
+        @if (total > PageSize)
+        {
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(pageNumber <= 1)" @onclick="() => GoToAsync(pageNumber - 1)">&larr; Mới hơn</button>
+                <small class="text-muted">Trang @pageNumber / @TotalPages</small>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(pageNumber >= TotalPages)" @onclick="() => GoToAsync(pageNumber + 1)">Cũ hơn &rarr;</button>
+            </div>
+        }
+    </div>
+
+    <div class="col-lg-7">
+        @if (selected is null)
+        {
+            <div class="card"><div class="card-body text-muted">Chọn một thông báo để xem nội dung.</div></div>
+        }
+        else
+        {
+            <div id="notification-detail" class="card">
+                <div class="card-body">
+                    <h2 id="notification-title" class="h4">@selected.Title</h2>
+                    <div class="text-muted small mb-3">Gửi lúc @Session.Local(selected.SentAt)</div>
+                    <p id="notification-content" class="inbox-content">@selected.Content</p>
+                    <hr />
+                    @if (selected.AcknowledgedAt is not null)
+                    {
+                        <div id="ack-done" class="text-success">Bạn đã xác nhận lúc @Session.Local(selected.AcknowledgedAt).</div>
+                    }
+                    else
+                    {
+                        <div class="d-flex align-items-center gap-3">
+                            <button id="ack-button" type="button" class="btn btn-success" disabled="@busy" @onclick="AcknowledgeAsync">Xác nhận đã đọc</button>
+                            @if (selected.ReadAt is not null)
+                            {
+                                <span id="read-at" class="text-muted small">Đã đọc lúc @Session.Local(selected.ReadAt)</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private const int PageSize = 20;
+
+    private readonly CancellationTokenSource stop = new();
+    private List<MyNotificationResponse> items = new();
+    private MyNotificationResponse? selected;
+    private Guid? selectedId;
+    private int total, unread, pageNumber = 1;
+    private bool unreadOnly, loaded, busy;
+    private string? error;
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        if (!Api.IsEmployee) { Nav.NavigateTo(Api.HomePath); return; }
+
+        await LoadAsync();
+
+        // Runs on this component's render context; ends on Dispose.
+        _ = PollAsync();
+    }
+
+    /// <summary>New notifications show up without pressing "Làm mới".</summary>
+    private async Task PollAsync()
+    {
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), stop.Token);
+
+                if (busy)
+                    continue;
+
+                await LoadAsync();
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        var r = await Api.GetInboxAsync(pageNumber, PageSize, unreadOnly);
+
+        if (!r.Ok)
+        {
+            if (!Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+            error = r.Error;
+            return;
+        }
+
+        error = null;
+        loaded = true;
+        items = r.Value!.Items;
+        total = r.Value.Total;
+        unread = r.Value.Unread;
+
+        // Keep showing the open notification with its latest state.
+        if (selectedId is { } id && items.FirstOrDefault(x => x.Id == id) is { } fresh)
+            selected = fresh;
+    }
+
+    private async Task GoToAsync(int newPage)
+    {
+        pageNumber = Math.Clamp(newPage, 1, TotalPages);
+        await LoadAsync();
+    }
+
+    private async Task OnUnreadOnlyChanged(ChangeEventArgs e)
+    {
+        unreadOnly = e.Value is true;
+        pageNumber = 1;
+        await LoadAsync();
+    }
+
+    private async Task OpenAsync(MyNotificationResponse n)
+    {
+        selected = n;
+        selectedId = n.Id;
+
+        if (n.ReadAt is not null)
+            return;
+
+        // Opening a notification is what counts as reading it.
+        var r = await Api.MarkReadAsync(n.Id);
+        Apply(r);
+    }
+
+    private async Task AcknowledgeAsync()
+    {
+        if (busy || selected is null) return;
+
+        busy = true;
+        var r = await Api.AcknowledgeAsync(selected.Id);
+        busy = false;
+        Apply(r);
+    }
+
+    private void Apply(ApiResult<MyNotificationResponse> r)
+    {
+        if (!r.Ok)
+        {
+            if (!Api.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+            error = r.Error;
+            return;
+        }
+
+        var updated = r.Value!;
+        var index = items.FindIndex(x => x.Id == updated.Id);
+
+        if (index >= 0)
+        {
+            if (items[index].ReadAt is null && updated.ReadAt is not null)
+                unread = Math.Max(0, unread - 1);
+
+            items[index] = updated;
+        }
+
+        if (selectedId == updated.Id)
+            selected = updated;
+
+        error = null;
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

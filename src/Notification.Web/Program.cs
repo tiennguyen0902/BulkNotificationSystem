@@ -16,6 +16,9 @@ builder.Services.AddScoped(_ => new CampaignApiClient(new HttpClient
     BaseAddress = new Uri(apiBaseUrl.TrimEnd('/') + "/")
 }));
 
+// Restores that session after a page reload (see AppSession).
+builder.Services.AddScoped<AppSession>();
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())

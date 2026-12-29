@@ -1,24 +1,44 @@
 @page "/login"
+@inject AppSession Session
 @inject CampaignApiClient Api
 @inject NavigationManager Nav
-@using Notification.Web.Services
 
 <PageTitle>Đăng nhập</PageTitle>
 
-<div class="col-md-5">
-    <h1>Đăng nhập quản trị</h1>
-    <EditForm Model="model" OnValidSubmit="SubmitAsync" FormName="login">
-        <div class="mb-3">
-            <label class="form-label">Email</label>
-            <InputText class="form-control" @bind-Value="model.Email" />
+<div class="login-card card shadow-sm">
+    <div class="card-body p-4">
+        <h1 class="h3 mb-3">Đăng nhập</h1>
+
+        <EditForm Model="model" OnSubmit="SubmitAsync">
+            <div class="mb-3">
+                <label class="form-label" for="login-email">Email</label>
+                <InputText id="login-email" class="form-control" autocomplete="username"
+                           @bind-Value="model.Email" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="login-password">Mật khẩu</label>
+                <InputText id="login-password" type="password" class="form-control"
+                           autocomplete="current-password" @bind-Value="model.Password" />
+            </div>
+
+            @if (error is not null)
+            {
+                <div id="login-error" class="alert alert-danger">@error</div>
+            }
+
+            <button id="login-submit" type="submit" class="btn btn-primary w-100" disabled="@busy">
+                @(busy ? "Đang đăng nhập…" : "Đăng nhập")
+            </button>
+        </EditForm>
+
+        <hr />
+        <div class="small text-muted">
+            <div class="fw-semibold mb-1">Tài khoản mẫu</div>
+            <div>Quản trị: <code>admin@company.example</code></div>
+            <div>Nhân viên: <code>nv001@company.example</code> đến <code>nv100@company.example</code></div>
+            <div class="mt-1">Mật khẩu là <code>SEED_ADMIN_PASSWORD</code> và <code>SEED_EMPLOYEE_PASSWORD</code> trong file <code>.env</code>.</div>
         </div>
-        <div class="mb-3">
-            <label class="form-label">Mật khẩu</label>
-            <InputText type="password" class="form-control" @bind-Value="model.Password" />
-        </div>
-        @if (error is not null) { <div class="alert alert-danger">@error</div> }
-        <button class="btn btn-primary" disabled="@busy">Đăng nhập</button>
-    </EditForm>
+    </div>
 </div>
 
 @code {
@@ -26,12 +46,31 @@
     private string? error;
     private bool busy;
 
+    protected override void OnInitialized()
+    {
+        if (Api.IsAuthenticated)
+            Nav.NavigateTo(Api.HomePath);
+    }
+
     private async Task SubmitAsync()
     {
+        if (busy)
+            return;
+
+        var email = model.Email.Trim();
+
+        if (email.Length == 0 || model.Password.Length == 0)
+        {
+            error = "Nhập email và mật khẩu.";
+            return;
+        }
+
         busy = true;
-        error = await Api.LoginAsync(model.Email, model.Password);
+        error = await Session.LoginAsync(email, model.Password);
         busy = false;
-        if (error is null) Nav.NavigateTo("/");
+
+        if (error is null)
+            Nav.NavigateTo(Api.HomePath);
     }
 
     private sealed class Form
