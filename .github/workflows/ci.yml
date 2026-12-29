@@ -41,6 +41,24 @@ jobs:
       - name: End-to-end smoke test
         run: bash scripts/smoke-test.sh
 
+      - name: UI test in a real browser
+        run: |
+          mkdir -p "$RUNNER_TEMP/ui" && cd "$RUNNER_TEMP/ui"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund playwright@1 > /dev/null
+          npx playwright install --with-deps chromium
+          cd "$GITHUB_WORKSPACE"
+          set -a; source .env; set +a
+          NODE_PATH="$RUNNER_TEMP/ui/node_modules" node scripts/ui-test.cjs
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ui-test-artifacts
+          if-no-files-found: ignore
+
       - name: Service logs
         if: always()
         run: docker compose logs --no-color --tail=400

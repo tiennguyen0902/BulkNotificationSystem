@@ -16,7 +16,7 @@ Admin Web (Blazor) ──REST──> Campaign API ──(1 transaction)──> P
 |---|---|---|
 | `campaign-api` | ASP.NET Core Minimal API, JWT | Tạo/start/retry chiến dịch, tra cứu kết quả; chạy outbox dispatcher |
 | `notification-worker` | .NET Worker Service | Nhận job, gửi thông báo, ghi kết quả. Chạy được nhiều bản |
-| `notification-web` | Blazor Server | Giao diện quản trị |
+| `notification-web` | Blazor Server | Giao diện quản trị và hộp thông báo của nhân viên |
 | `postgres` | PostgreSQL 17 | Dữ liệu |
 | `rabbitmq` | RabbitMQ 4 | Hàng đợi job |
 
@@ -60,11 +60,19 @@ docker compose up -d --scale notification-worker=3
 
 | | URL |
 |---|---|
-| Web quản trị | http://localhost:5080 |
+| Web (quản trị + nhân viên) | http://localhost:5080 |
 | Campaign API | http://localhost:5050 |
 | RabbitMQ UI | http://localhost:15672 |
 
-Đăng nhập: `admin@company.example` / giá trị `SEED_ADMIN_PASSWORD` trong `.env`.
+Đăng nhập trên cùng một trang web, hệ thống tự chuyển theo vai trò:
+
+| Vai trò | Email | Mật khẩu (trong `.env`) | Thấy gì |
+|---|---|---|---|
+| Quản trị | `admin@company.example` | `SEED_ADMIN_PASSWORD` | Tạo, gửi chiến dịch; theo dõi ai đã nhận, đã đọc, đã xác nhận |
+| Nhân viên | `nv001@company.example` … `nv100@company.example` | `SEED_EMPLOYEE_PASSWORD` | Hộp thông báo: đọc và xác nhận |
+
+Phiên đăng nhập được giữ theo từng tab trình duyệt, nên có thể mở hai tab (một quản trị, một nhân viên) để thử cùng lúc.
+
 DB được migrate và seed (100 nhân viên mẫu) tự động khi API khởi động (`Database__InitializeOnStartup`).
 
 Cổng bị trùng? Đổi `API_PORT`, `WEB_PORT`, `RABBITMQ_AMQP_PORT`, `RABBITMQ_UI_PORT`, `POSTGRES_PORT` trong `.env`.
@@ -74,7 +82,9 @@ Tinh chỉnh (không bắt buộc): `WORKER_CONCURRENCY`, `WORKER_LEASE_SECONDS`
 
 Mọi cấu hình môi trường (connection string, RabbitMQ, JWT, URL API) đều đi qua biến môi trường, xem `docker-compose.yml`.
 
-## API (cần JWT role Admin)
+## API
+
+Quản trị (JWT role `Admin`):
 
 ```text
 POST /auth/login
@@ -86,6 +96,17 @@ POST /campaigns/{id}/start
 GET  /campaigns/{id}/deliveries
 POST /campaigns/{id}/retry-failed
 ```
+
+Nhân viên (JWT role `Employee`; nhân viên luôn được lấy từ token, không lấy từ request):
+
+```text
+GET  /me/notifications?page=1&pageSize=20&unreadOnly=false   hộp thông báo; lần đầu lấy về sẽ ghi "đã nhận"
+POST /me/notifications/{id}/read                              ghi "đã đọc" (chỉ ghi lần đầu)
+POST /me/notifications/{id}/acknowledge                       ghi "đã xác nhận" (cũng tính là đã đọc)
+```
+
+Theo dõi trạng thái của từng người nhận: `SentAt` (Worker đã gửi) → `DeliveredAt` (đã về hộp thông báo của nhân viên)
+→ `ReadAt` (nhân viên mở xem) → `AcknowledgedAt` (nhân viên bấm xác nhận).
 
 ## Chạy khi phát triển (không Docker cho .NET)
 
@@ -102,7 +123,10 @@ dotnet run --project src/Notification.Web
 
 `.github/workflows/ci.yml` build solution, dựng cả hệ thống bằng Docker Compose với 3 Worker rồi chạy
 `scripts/smoke-test.sh`: gửi chiến dịch bình thường, giả lập mất job trên broker và Worker chết giữa chừng,
-job trùng, message hỏng.
+job trùng, message hỏng, và phần nhân viên (hộp thông báo, đã đọc, xác nhận, phân quyền).
+Sau đó `scripts/ui-test.cjs` mở trình duyệt thật (Playwright) và bấm qua giao diện: quản trị đăng nhập, tạo và gửi
+chiến dịch; nhân viên đăng nhập, mở và xác nhận thông báo; quản trị thấy số liệu đã đọc. Ảnh chụp màn hình được lưu
+thành artifact `ui-screenshots` của lần chạy.
 
 ## Lưu ý
 

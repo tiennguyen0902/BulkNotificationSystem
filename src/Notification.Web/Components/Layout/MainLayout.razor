@@ -1,23 +1,64 @@
 ﻿@inherits LayoutComponentBase
+@inject AppSession Session
+@inject CampaignApiClient Api
+@inject NavigationManager Nav
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+<header class="app-nav">
+    <a class="app-brand" href="@(Api.IsAuthenticated ? Api.HomePath : "/login")">Bulk Notification</a>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+    @if (Session.Ready && Api.IsAuthenticated)
+    {
+        <nav class="app-links">
+            @if (Api.IsAdmin)
+            {
+                <NavLink class="app-link" href="" Match="NavLinkMatch.All">Chiến dịch</NavLink>
+            }
+            @if (Api.IsEmployee)
+            {
+                <NavLink class="app-link" href="inbox">Thông báo của tôi</NavLink>
+            }
+        </nav>
+
+        <div class="app-user">
+            <span id="current-user">@Api.Session!.FullName</span>
+            <span class="badge bg-light text-dark">@(Api.IsAdmin ? "Quản trị" : "Nhân viên")</span>
+            <button id="logout" type="button" class="btn btn-sm btn-outline-light" @onclick="LogoutAsync">Đăng xuất</button>
         </div>
+    }
+</header>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+<main class="app-content">
+    @if (Session.Ready)
+    {
+        @Body
+    }
+    else
+    {
+        <p class="text-muted">Đang tải…</p>
+    }
+</main>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Đã xảy ra lỗi không mong muốn.
+    <a href="." class="reload">Tải lại</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    // Pages are only rendered after the saved session has been restored,
+    // so each page can simply check Api.IsAuthenticated when it starts.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !Session.Ready)
+        {
+            await Session.RestoreAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/login");
+    }
+}

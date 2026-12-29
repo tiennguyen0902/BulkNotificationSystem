@@ -15,6 +15,9 @@
 #   3. A duplicate job never touches a delivery that is in progress or
 #      already finished (no double send).
 #   4. A malformed message is parked in the dead queue, not dropped.
+#   5. Employee side: a sent notification shows up in the employee's
+#      inbox, can be read and acknowledged, the admin statistics follow,
+#      and nobody can touch another person's notifications.
 
 set -euo pipefail
 
@@ -253,6 +256,76 @@ for i in $(seq 1 30); do
     sleep 1
 done
 note "Scenario 4: malformed message parked in notification.jobs.dead (${DEAD} message)"
+
+# ----------------------------------------------------------- scenario 5
+login() {
+    # $1 = email, $2 = password -> access token
+    curl -fsS -X POST "${API}/auth/login" \
+        -H "Content-Type: application/json" \
+        -d "{\"email\":\"$1\",\"password\":\"$2\"}" | jq -r '.accessToken'
+}
+
+as_user() {
+    # $1 = token, rest = curl arguments
+    local token="$1"; shift
+    curl -fsS -H "Authorization: Bearer ${token}" \
+        -H "Content-Type: application/json" "$@"
+}
+
+http_code() {
+    # $1 = token ("" for anonymous), $2 = method, $3 = url -> status code
+    curl -s -o /dev/null -w '%{http_code}' -X "$2" \
+        -H "Authorization: Bearer $1" "$3"
+}
+
+mapfile -t RECIPIENTS < <(psql_q "SELECT e.\"Email\" || '|' || d.\"Id\"
+    FROM deliveries d JOIN employees e ON e.\"Id\" = d.\"EmployeeId\"
+    WHERE d.\"CampaignId\"='${C1}' AND d.\"Status\"='Sent'
+    ORDER BY e.\"Email\" LIMIT 2")
+(( ${#RECIPIENTS[@]} == 2 )) || fail "Scenario 5: could not find two recipients of campaign 1"
+
+EMP1_EMAIL="${RECIPIENTS[0]%%|*}"
+EMP1_DELIVERY="${RECIPIENTS[0]##*|}"
+EMP2_EMAIL="${RECIPIENTS[1]%%|*}"
+
+EMP1="$(login "$EMP1_EMAIL" "$SEED_EMPLOYEE_PASSWORD")"
+EMP2="$(login "$EMP2_EMAIL" "$SEED_EMPLOYEE_PASSWORD")"
+[[ -n "$EMP1" && "$EMP1" != "null" && -n "$EMP2" && "$EMP2" != "null" ]] ||
+    fail "Scenario 5: employee login failed"
+
+ITEM="$(as_user "$EMP1" "${API}/me/notifications?pageSize=100" |
+    jq -c --arg id "$EMP1_DELIVERY" '.items[] | select(.id == $id)')"
+[[ -n "$ITEM" ]] || fail "Scenario 5: sent notification is missing from the employee's inbox"
+[[ "$(jq -r '.readAt' <<<"$ITEM")" == "null" ]] ||
+    fail "Scenario 5: notification was marked read before the employee opened it"
+
+DELIVERED="$(psql_q "SELECT (\"DeliveredAt\" IS NOT NULL) FROM deliveries WHERE \"Id\"='${EMP1_DELIVERY}'")"
+[[ "$DELIVERED" == "t" ]] || fail "Scenario 5: fetching the inbox did not record 'delivered'"
+
+READ_1="$(as_user "$EMP1" -X POST "${API}/me/notifications/${EMP1_DELIVERY}/read" | jq -r '.readAt')"
+READ_2="$(as_user "$EMP1" -X POST "${API}/me/notifications/${EMP1_DELIVERY}/read" | jq -r '.readAt')"
+[[ "$READ_1" != "null" && "$READ_1" == "$READ_2" ]] ||
+    fail "Scenario 5: read time not recorded once (first '${READ_1}', second '${READ_2}')"
+
+ACKED="$(as_user "$EMP1" -X POST "${API}/me/notifications/${EMP1_DELIVERY}/acknowledge" | jq -r '.acknowledgedAt')"
+[[ "$ACKED" != "null" ]] || fail "Scenario 5: acknowledge was not recorded"
+
+CODE="$(http_code "$EMP2" POST "${API}/me/notifications/${EMP1_DELIVERY}/read")"
+[[ "$CODE" == "404" ]] || fail "Scenario 5: another employee got ${CODE} on someone else's notification (expected 404)"
+CODE="$(http_code "$TOKEN" GET "${API}/me/notifications")"
+[[ "$CODE" == "403" ]] || fail "Scenario 5: admin got ${CODE} on the employee inbox (expected 403)"
+CODE="$(http_code "$EMP1" GET "${API}/campaigns")"
+[[ "$CODE" == "403" ]] || fail "Scenario 5: employee got ${CODE} on the admin API (expected 403)"
+CODE="$(http_code "" GET "${API}/me/notifications")"
+[[ "$CODE" == "401" ]] || fail "Scenario 5: anonymous got ${CODE} on the employee inbox (expected 401)"
+
+STATS="$(api "${API}/campaigns/${C1}/statistics")"
+[[ "$(jq -r '.read' <<<"$STATS")" == "1" && "$(jq -r '.acknowledged' <<<"$STATS")" == "1" ]] ||
+    fail "Scenario 5: admin statistics do not show the read/acknowledge: ${STATS}"
+(( $(jq -r '.delivered' <<<"$STATS") >= 1 )) ||
+    fail "Scenario 5: admin statistics show nothing delivered: ${STATS}"
+
+note "Scenario 5: employee inbox works (delivered, read once, acknowledged; other users blocked; admin sees read=1, acknowledged=1)"
 
 # ------------------------------------------------------------ log check
 LOGS="$(docker compose logs --no-color campaign-api notification-worker 2>&1)"

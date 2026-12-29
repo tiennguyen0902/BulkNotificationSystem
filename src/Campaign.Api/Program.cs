@@ -30,6 +30,8 @@ builder.Services.AddScoped<CampaignStartService>();
 
 builder.Services.AddScoped<CampaignRetryService>();
 
+builder.Services.AddScoped<EmployeeNotificationService>();
+
 var rabbitMqOptions = builder.Configuration
     .GetSection(RabbitMqOptions.SectionName)
     .Get<RabbitMqOptions>()
@@ -216,6 +218,8 @@ app.MapGet("/employees", async (
 .RequireAuthorization("AdminOnly");
 
 app.MapCampaignEndpoints();
+
+app.MapMyNotificationEndpoints();
 
 app.Run();
 
