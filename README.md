@@ -23,14 +23,29 @@ Admin Web (Blazor) ──REST──> Campaign API ──(1 transaction)──> P
 ## Cơ chế phân tán
 
 - **Transactional Outbox**: start chiến dịch ghi `Running` + các bản ghi outbox trong *một* transaction.
-  `NotificationDispatchService` phát lên RabbitMQ (publisher confirms, retry backoff). Broker hoặc API sập
-  giữa chừng không làm mất job.
-- **Competing consumers**: nhiều Worker cùng đọc một queue, `prefetch=10`, ack thủ công.
-- **Idempotent consumer**: Worker "giành" delivery bằng `UPDATE ... WHERE Status IN (Pending, Processing)`;
-  job trùng (at-least-once) bị bỏ qua, không gửi hai lần.
-- **Retry**: lỗi tạm thời → trả về `Pending` và requeue, tối đa 3 lần, sau đó `Failed`.
+  `NotificationDispatchService` phát lên RabbitMQ (publisher confirms, retry backoff) qua một kết nối dùng lại,
+  mỗi lô 200 bản ghi và chạy tiếp ngay khi còn việc. Broker hoặc API sập giữa chừng không làm mất job.
+  Các bản ghi đang phát được khóa bằng `FOR UPDATE SKIP LOCKED`, nên chạy nhiều bản API không phát trùng.
+- **Competing consumers**: nhiều Worker cùng đọc một queue, ack thủ công. Mỗi Worker xử lý song song
+  `WORKER_CONCURRENCY` job (mặc định 10, cũng là prefetch).
+- **Idempotent consumer + lease**: Worker "giành" delivery bằng một câu `UPDATE` có điều kiện và ghi
+  `LockedUntil` (thời hạn khóa). Job trùng (at-least-once) tới khi delivery đã xong *hoặc đang được Worker khác
+  xử lý* đều bị bỏ qua, không gửi hai lần. Chỉ khi thời hạn khóa đã hết (Worker giữ nó đã chết) delivery mới
+  được giành lại.
+- **Retry có độ trễ**: lỗi tạm thời → delivery về `Pending` và bản ghi outbox được hẹn giờ phát lại
+  (5s, 15s), tối đa 3 lần, sau đó `Failed`. Không requeue message nên không có vòng lặp nóng.
 - **Chạy lại job lỗi**: `POST /campaigns/{id}/retry-failed` đưa các delivery `Failed` vào hàng đợi lại.
-- **Phục hồi**: Worker tự kết nối lại RabbitMQ; job chưa ack được broker giao lại khi Worker chết.
+- **Phục hồi**: `DeliveryRecoveryService` (trong API) định kỳ tìm và xử lý
+  - delivery bị Worker chết giữ (hết thời hạn khóa) → phát lại job, hoặc `Failed` nếu đã hết số lần thử;
+  - job đã phát nhưng quá `RECOVERY_PENDING_TIMEOUT_SECONDS` chưa ai nhận (mất trên broker) → phát lại;
+  - chiến dịch `Running` không còn delivery nào dang dở → đóng chiến dịch.
+
+  Nhờ vậy chiến dịch không bị kẹt `Running` mãi. Worker tự kết nối lại khi mất connection hoặc channel.
+- **Message hỏng** (không đọc được) được chuyển sang queue `notification.jobs.dead` để kiểm tra, không bị bỏ.
+- **Khởi động nhiều bản API**: migrate + seed được bảo vệ bằng advisory lock của PostgreSQL.
+
+Giới hạn cần biết: hệ thống là *at-least-once*. Nếu một lần gửi kéo dài hơn `WORKER_LEASE_SECONDS`, hoặc
+Worker chết ngay sau khi gửi xong nhưng chưa kịp ghi kết quả, thông báo đó có thể được gửi lại.
 
 ## Chạy hệ thống
 
@@ -53,6 +68,9 @@ docker compose up -d --scale notification-worker=3
 DB được migrate và seed (100 nhân viên mẫu) tự động khi API khởi động (`Database__InitializeOnStartup`).
 
 Cổng bị trùng? Đổi `API_PORT`, `WEB_PORT`, `RABBITMQ_AMQP_PORT`, `RABBITMQ_UI_PORT`, `POSTGRES_PORT` trong `.env`.
+
+Tinh chỉnh (không bắt buộc): `WORKER_CONCURRENCY`, `WORKER_LEASE_SECONDS`, `WORKER_RETRY_BASE_DELAY_SECONDS`,
+`OUTBOX_BATCH_SIZE`, `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_PENDING_TIMEOUT_SECONDS` — xem chú thích trong `.env.example`.
 
 Mọi cấu hình môi trường (connection string, RabbitMQ, JWT, URL API) đều đi qua biến môi trường, xem `docker-compose.yml`.
 
@@ -79,6 +97,12 @@ dotnet run --project src/Campaign.Api
 dotnet run --project src/Notification.Worker
 dotnet run --project src/Notification.Web
 ```
+
+## Kiểm thử tự động
+
+`.github/workflows/ci.yml` build solution, dựng cả hệ thống bằng Docker Compose với 3 Worker rồi chạy
+`scripts/smoke-test.sh`: gửi chiến dịch bình thường, giả lập mất job trên broker và Worker chết giữa chừng,
+job trùng, message hỏng.
 
 ## Lưu ý
 

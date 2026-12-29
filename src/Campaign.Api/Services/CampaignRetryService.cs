@@ -47,6 +47,7 @@ public class CampaignRetryService(AppDbContext db)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Status, DeliveryStatus.Pending)
                 .SetProperty(x => x.AttemptCount, 0)
+                .SetProperty(x => x.LockedUntil, (DateTime?)null)
                 .SetProperty(x => x.ErrorMessage, (string?)null), ct);
 
         // The outbox row is unique per delivery: reset it so the
