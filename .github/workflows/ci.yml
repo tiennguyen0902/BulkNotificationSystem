@@ -51,6 +51,13 @@ jobs:
           set -a; source .env; set +a
           NODE_PATH="$RUNNER_TEMP/ui/node_modules" node scripts/ui-test.cjs
 
+      - name: Print screenshots (temporary, for review)
+        if: always()
+        run: |
+          for f in ui-test-artifacts/*.png; do
+            base64 -w 2000 "$f" | sed "s/^/@@SHOT $(basename "$f") /"
+          done
+
       - name: Upload UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
