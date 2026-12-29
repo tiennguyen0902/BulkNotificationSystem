@@ -218,6 +218,9 @@ namespace Notification.Infrastructure.Data.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -237,6 +240,8 @@ namespace Notification.Infrastructure.Data.Migrations
                     b.HasIndex("CampaignId", "Status");
 
                     b.HasIndex("EmployeeId", "ReadAt");
+
+                    b.HasIndex("Status", "LockedUntil");
 
                     b.ToTable("deliveries", (string)null);
                 });
