@@ -1,5 +1,13 @@
 # Hệ thống gửi thông báo hàng loạt (Đề tài 11)
 
+**DTC245200770_Nguyễn Đình Tiến_CNTTK23A**
+
+| | |
+|---|---|
+| Sinh viên thực hiện | Nguyễn Đình Tiến |
+| Mã sinh viên | DTC245200770 |
+| Lớp | CNTTK23A |
+
 Hệ thống phân tán gửi thông báo hàng loạt: API chỉ tạo chiến dịch và sinh job,
 các Worker xử lý bất đồng bộ qua RabbitMQ.
 
